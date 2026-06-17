@@ -36,7 +36,7 @@ def read_bars(
     if end is None:
         end = now
     if start is None:
-        start = now - timedelta(days=1)
+        start = now - timedelta(days=7)
 
     bars = get_bars(db, contract_id, timeframe, start, end)
     return [

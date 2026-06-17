@@ -1,14 +1,17 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.database.session import engine
+from backend.database.session import engine, SessionLocal
 from backend.database import models  # noqa: F401 – registers all ORM classes with Base
-from backend.database.models import Base
-from backend.api import contracts, market, stats
+from backend.database.models import Base, Contract
+from backend.api import contracts, market, stats, analytics
 from backend.services.websocket_manager import ws_manager
-from backend.config import LOG_LEVEL
+from backend.collectors.realtime import realtime_collector
+from backend.config import LOG_LEVEL, REALTIME_CONTRACTS
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.INFO),
@@ -19,10 +22,44 @@ logger = logging.getLogger(__name__)
 # Create all tables on startup (idempotent)
 Base.metadata.create_all(bind=engine)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # ── Startup ──────────────────────────────────────────────────────────
+    loop = asyncio.get_running_loop()
+    realtime_collector.set_event_loop(loop)
+
+    # Use explicit list from config, or fall back to all active DB contracts
+    if REALTIME_CONTRACTS:
+        contract_ids = REALTIME_CONTRACTS
+    else:
+        db = SessionLocal()
+        try:
+            contract_ids = [c.contract_id for c in db.query(Contract).filter(Contract.active == True).all()]
+        finally:
+            db.close()
+
+    if contract_ids:
+        try:
+            realtime_collector.start(contract_ids)
+            logger.info(f"Realtime collector started for {len(contract_ids)} contract(s)")
+        except Exception as exc:
+            logger.warning(f"Realtime collector failed to start: {exc}")
+    else:
+        logger.info("No contracts in DB – realtime collector not started (sync contracts first)")
+
+    yield
+
+    # ── Shutdown ─────────────────────────────────────────────────────────
+    if realtime_collector.running:
+        realtime_collector.stop()
+        logger.info("Realtime collector stopped")
+
 app = FastAPI(
     title="ProjectX Market Data Platform",
     version="0.1.0",
     description="Local market data collection and visualisation – Phase 1",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -33,9 +70,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(contracts.router, prefix="/api/contracts", tags=["contracts"])
-app.include_router(market.router,    prefix="/api/market",    tags=["market"])
-app.include_router(stats.router,     prefix="/api/stats",     tags=["stats"])
+app.include_router(contracts.router, prefix="/api/contracts",  tags=["contracts"])
+app.include_router(market.router,    prefix="/api/market",     tags=["market"])
+app.include_router(stats.router,     prefix="/api/stats",      tags=["stats"])
+app.include_router(analytics.router, prefix="/api/analytics",  tags=["analytics"])
 
 
 @app.websocket("/ws")

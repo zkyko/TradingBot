@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchStats, fetchHealth, type Stats, type Health } from "../services/api";
+import { fetchStats, fetchHealth, startRealtime, stopRealtime, type Stats, type Health } from "../services/api";
 
 function StatusBadge({ ok }: { ok: boolean }) {
   return (
@@ -82,7 +82,32 @@ export default function DashboardPage() {
           </div>
           <div className="flex items-center justify-between px-4 py-3">
             <span className="text-sm text-zinc-300">Realtime Collector</span>
-            <StatusBadge ok={stats?.realtime_running ?? false} />
+            <div className="flex items-center gap-2">
+              <StatusBadge ok={stats?.realtime_running ?? false} />
+              {stats && (
+                <button
+                  onClick={async () => {
+                    try {
+                      if (stats.realtime_running) {
+                        await stopRealtime();
+                      } else {
+                        await startRealtime();
+                      }
+                      await load();
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  className={`px-2 py-0.5 text-xs rounded font-medium ${
+                    stats.realtime_running
+                      ? "bg-zinc-700 hover:bg-zinc-600 text-zinc-300"
+                      : "bg-blue-700 hover:bg-blue-600 text-white"
+                  }`}
+                >
+                  {stats.realtime_running ? "Stop" : "Start"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
         {stats?.realtime_subscribed && stats.realtime_subscribed.length > 0 && (

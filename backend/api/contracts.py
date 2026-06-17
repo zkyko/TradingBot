@@ -33,6 +33,20 @@ def list_contracts(db: Session = Depends(get_db)):
     return [_serialize(c) for c in get_all_contracts(db)]
 
 
+# NOTE: specific paths must come before /{contract_id} to avoid being shadowed
+@router.get("/search/query")
+def search(text: str = Query(..., min_length=1)):
+    """Search ProjectX live API for contracts matching *text* (max 20 results)."""
+    return {"contracts": search_contracts(text, live=LIVE)}
+
+
+@router.post("/sync")
+def sync():
+    """Pull all available contracts from ProjectX and upsert locally."""
+    count = sync_contracts(live=LIVE)
+    return {"synced": count, "message": f"Synced {count} contracts"}
+
+
 @router.get("/{contract_id}")
 def get_contract(contract_id: str, db: Session = Depends(get_db)):
     """Return a single contract by its full ID (e.g. CON.F.US.MES.U25)."""
@@ -44,15 +58,6 @@ def get_contract(contract_id: str, db: Session = Depends(get_db)):
         result["rawJson"] = json.loads(contract.raw_json)
     return result
 
-
-@router.get("/search/query")
-def search(text: str = Query(..., min_length=1)):
-    """Search ProjectX for contracts matching *text* (hits the live API)."""
-    return {"contracts": search_contracts(text, live=LIVE)}
-
-
-@router.post("/sync")
-def sync():
     """Pull all available contracts from ProjectX and upsert locally."""
     count = sync_contracts(live=LIVE)
     return {"synced": count, "message": f"Synced {count} contracts"}

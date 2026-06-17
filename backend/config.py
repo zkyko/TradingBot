@@ -24,3 +24,8 @@ DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{_default_db}")
 
 # Token cache location (never committed – excluded by .gitignore)
 TOKEN_CACHE_FILE: Path = _PROJECT_ROOT / "storage" / "cache" / "token.json"
+
+# Comma-separated list of contract IDs to subscribe to for realtime data.
+# If set, only these contracts are subscribed; otherwise all active DB contracts are used.
+_rt_env = os.getenv("REALTIME_CONTRACTS", "")
+REALTIME_CONTRACTS: list[str] = [c.strip() for c in _rt_env.split(",") if c.strip()]
